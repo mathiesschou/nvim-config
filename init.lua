@@ -308,6 +308,14 @@ require("mini.surround").setup()
 require("mini.ai").setup()
 -- indentscope: vis det aktuelle indrykningsniveau som en streg.
 require("mini.indentscope").setup()
+-- Slå indentscope-stregen fra i særlige buffere, hvor den ser forkert ud.
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = {
+    "snacks_dashboard", "neo-tree", "trouble", "Trouble",
+    "help", "lazy", "mason", "notify", "noice", "qf",
+  },
+  callback = function() vim.b.miniindentscope_disable = true end,
+})
 -- tabline: buffer-faner øverst (i stedet for bufferline, virker uden 24-bit).
 require("mini.tabline").setup()
 
@@ -317,6 +325,9 @@ require("lualine").setup({
 })
 
 -- Trin 14: noice, pænere kommandolinje og beskeder.
+-- notify har ingen baggrund når Normal er ryddet (transparens), så vi
+-- giver den en fast farve. Det fjerner advarslen om NotifyBackground.
+require("notify").setup({ background_colour = "#000000" })
 require("noice").setup()
 
 -- Trin 15: trouble, diagnostik-panel.
@@ -383,7 +394,6 @@ require("snacks").setup({
       { icon = " ", title = "Seneste filer", section = "recent_files", indent = 2, padding = 1 },
       -- Projekter: skift mappe og åbn fil-søgning når du vælger et.
       { icon = " ", title = "Projekter", section = "projects", dirs = dev_projects, pick = true, limit = 8, indent = 2, padding = 1 },
-      { section = "startup" },
     },
   },
 })
