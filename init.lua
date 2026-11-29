@@ -5,6 +5,10 @@
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 
+-- vim-visual-multi: slå opstart-advarslen fra. Den skyldes at which-key
+-- ejer [ og ], så VM ikke kan bruge dem til Goto Prev/Next. Harmløst.
+vim.g.VM_show_warnings = 0
+
 local opt = vim.opt
 
 -- Linjenumre. Relative tal gør det let at hoppe med fx 5j eller 3k.
@@ -63,22 +67,30 @@ map("n", "<leader>w", "<cmd>write<cr>", { desc = "Gem fil" })
 -- jk i insert mode går til normal mode.
 map("i", "jk", "<esc>", { desc = "Til normal mode" })
 
+-- Ctrl-h/j/k/l hopper mellem splits. Virker også ind og ud af neo-tree,
+-- da neo-tree bare er et vindue.
+map("n", "<C-h>", "<C-w>h", { desc = "Vindue venstre" })
+map("n", "<C-j>", "<C-w>j", { desc = "Vindue ned" })
+map("n", "<C-k>", "<C-w>k", { desc = "Vindue op" })
+map("n", "<C-l>", "<C-w>l", { desc = "Vindue højre" })
+
 -- Transparens: ryd baggrunden, så Ghosttys baggrund skinner igennem.
 -- Kører hver gang et farvetema loades, og én gang nu ved opstart.
 local function clear_background()
-  for _, group in ipairs({
-    "Normal", "NormalNC", "NormalFloat", "FloatBorder",
-    "SignColumn", "LineNr", "EndOfBuffer",
-    "NeoTreeNormal", "NeoTreeNormalNC", "NeoTreeEndOfBuffer",
-    "TabLine", "TabLineFill", "TabLineSel",
-  }) do
-    vim.cmd("highlight " .. group .. " ctermbg=NONE guibg=NONE")
-  end
+    for _, group in ipairs({
+        "Normal", "NormalNC", "NormalFloat", "FloatBorder",
+        "SignColumn", "LineNr", "EndOfBuffer",
+        "NeoTreeNormal", "NeoTreeNormalNC", "NeoTreeEndOfBuffer",
+        "TabLine", "TabLineFill", "TabLineSel",
+    }) do
+        vim.cmd("highlight " .. group .. " ctermbg=NONE guibg=NONE")
+    end
 end
 
 vim.api.nvim_create_autocmd("ColorScheme", {
-  callback = clear_background,
+    callback = clear_background,
 })
+clear_background()
 clear_background()
 
 -- Plugins via vim.pack, nvims indbyggede plugin-manager (0.12+).
@@ -88,61 +100,65 @@ clear_background()
 -- Erstatter lazy's build-felt. Skal stå FØR vim.pack.add,
 -- ellers fanger den ikke install-hændelsen.
 vim.api.nvim_create_autocmd("PackChanged", {
-  callback = function(ev)
-    local name, kind = ev.data.spec.name, ev.data.kind
-    if name == "nvim-treesitter" and kind == "update" then
-      -- Kommandoen bor i pluginen, så load den hvis den ikke er aktiv.
-      if not ev.data.active then
-        vim.cmd.packadd("nvim-treesitter")
-      end
-      vim.cmd("TSUpdate")
-    elseif name == "telescope-fzf-native.nvim" and (kind == "install" or kind == "update") then
-      -- Kompiler fzf-native. :wait() så den er færdig før load_extension.
-      vim.system({ "make" }, { cwd = ev.data.path }):wait()
-    end
-  end,
+    callback = function(ev)
+        local name, kind = ev.data.spec.name, ev.data.kind
+        if name == "nvim-treesitter" and kind == "update" then
+            -- Kommandoen bor i pluginen, så load den hvis den ikke er aktiv.
+            if not ev.data.active then
+                vim.cmd.packadd("nvim-treesitter")
+            end
+            vim.cmd("TSUpdate")
+        elseif name == "telescope-fzf-native.nvim" and (kind == "install" or kind == "update") then
+            -- Kompiler fzf-native. :wait() så den er færdig før load_extension.
+            vim.system({ "make" }, { cwd = ev.data.path }):wait()
+        end
+    end,
 })
 
 -- Hent og load plugins. Første gang kloner vim.pack fra GitHub.
 -- confirm = false: spørg ikke før install, da init.lua styrer listen.
 vim.pack.add({
-  {
-    src = "https://github.com/nvim-treesitter/nvim-treesitter",
-    -- main-grenen er den aktive. master er frosset og virker ikke på 0.12.
-    version = "main",
-  },
-  -- plenary er afhængighed for telescope og neo-tree. Skal med, da
-  -- vim.pack ikke selv henter afhængigheder. Står før dem der bruger den.
-  { src = "https://github.com/nvim-lua/plenary.nvim" },
-  { src = "https://github.com/nvim-telescope/telescope.nvim" },
-  -- neo-tree og dens to øvrige afhængigheder.
-  { src = "https://github.com/MunifTanjim/nui.nvim" },
-  { src = "https://github.com/nvim-tree/nvim-web-devicons" },
-  { src = "https://github.com/nvim-neo-tree/neo-tree.nvim" },
-  -- fzf-native: kompileret hurtig-sorterer til telescope. Bygges med make.
-  { src = "https://github.com/nvim-telescope/telescope-fzf-native.nvim" },
-  -- gitsigns: git-tegn i venstre kant (tilføjet, ændret, slettet).
-  { src = "https://github.com/lewis6991/gitsigns.nvim" },
-  -- which-key: viser en popup med mulige taster efter leder.
-  { src = "https://github.com/folke/which-key.nvim" },
-  -- flash: hop til et sted på skærmen med labels.
-  { src = "https://github.com/folke/flash.nvim" },
-  -- lazydev: typer for nvim og dine plugins når du redigerer din config.
-  { src = "https://github.com/folke/lazydev.nvim" },
-  -- mini.nvim: samling af små moduler. Vi bruger mini.tabline til buffer-faner.
-  { src = "https://github.com/nvim-mini/mini.nvim" },
-  -- lualine: statuslinje.
-  { src = "https://github.com/nvim-lualine/lualine.nvim" },
-  -- noice: pænere kommandolinje og beskeder. nvim-notify er dens notifikationer.
-  -- nui.nvim står allerede i listen ovenfor.
-  { src = "https://github.com/rcarriga/nvim-notify" },
-  { src = "https://github.com/folke/noice.nvim" },
-  -- trouble: panel med diagnostik på tværs af filer.
-  { src = "https://github.com/folke/trouble.nvim" },
-  -- todo-comments: fremhæv og søg TODO, FIXME osv.
-  { src = "https://github.com/folke/todo-comments.nvim" },
-  -- snacks: samling. Vi bruger dashboard-modulet som intro-skærm.
-  { src = "https://github.com/folke/snacks.nvim" },
+    {
+        src = "https://github.com/nvim-treesitter/nvim-treesitter",
+        -- main-grenen er den aktive. master er frosset og virker ikke på 0.12.
+        version = "main",
+    },
+    -- plenary er afhængighed for telescope og neo-tree. Skal med, da
+    -- vim.pack ikke selv henter afhængigheder. Står før dem der bruger den.
+    { src = "https://github.com/nvim-lua/plenary.nvim" },
+    { src = "https://github.com/nvim-telescope/telescope.nvim" },
+    -- neo-tree og dens to øvrige afhængigheder.
+    { src = "https://github.com/MunifTanjim/nui.nvim" },
+    { src = "https://github.com/nvim-tree/nvim-web-devicons" },
+    { src = "https://github.com/nvim-neo-tree/neo-tree.nvim" },
+    -- fzf-native: kompileret hurtig-sorterer til telescope. Bygges med make.
+    { src = "https://github.com/nvim-telescope/telescope-fzf-native.nvim" },
+    -- gitsigns: git-tegn i venstre kant (tilføjet, ændret, slettet).
+    { src = "https://github.com/lewis6991/gitsigns.nvim" },
+    -- which-key: viser en popup med mulige taster efter leder.
+    { src = "https://github.com/folke/which-key.nvim" },
+    -- flash: hop til et sted på skærmen med labels.
+    { src = "https://github.com/folke/flash.nvim" },
+    -- lazydev: typer for nvim og dine plugins når du redigerer din config.
+    { src = "https://github.com/folke/lazydev.nvim" },
+    -- mini.nvim: samling af små moduler. Vi bruger mini.tabline til buffer-faner.
+    { src = "https://github.com/nvim-mini/mini.nvim" },
+    -- lualine: statuslinje.
+    { src = "https://github.com/nvim-lualine/lualine.nvim" },
+    -- noice: pænere kommandolinje og beskeder. nvim-notify er dens notifikationer.
+    -- nui.nvim står allerede i listen ovenfor.
+    { src = "https://github.com/rcarriga/nvim-notify" },
+    { src = "https://github.com/folke/noice.nvim" },
+    -- trouble: panel med diagnostik på tværs af filer.
+    { src = "https://github.com/folke/trouble.nvim" },
+    -- todo-comments: fremhæv og søg TODO, FIXME osv.
+    { src = "https://github.com/folke/todo-comments.nvim" },
+    -- snacks: samling. Vi bruger dashboard og scroll (smooth scroll).
+    { src = "https://github.com/folke/snacks.nvim" },
+    -- zen-mode: distraktionsfri, centreret visning.
+    { src = "https://github.com/folke/zen-mode.nvim" },
+    -- vim-visual-multi: multi-cursor i Sublime-stil (Ctrl-N markerer næste).
+    { src = "https://github.com/mg979/vim-visual-multi" },
 }, { confirm = false })
 
 -- Ikoner: mini.icons. Sat tidligt, og mock gør at de andre plugins
@@ -156,19 +172,19 @@ MiniIcons.mock_nvim_web_devicons()
 
 -- Installer parserne. Kører asynkront, og springer dem over der findes.
 require("nvim-treesitter").install({
-  "c", "python", "lua", "vim", "vimdoc",
-  "bash", "markdown", "markdown_inline",
+    "c", "python", "lua", "vim", "vimdoc",
+    "bash", "markdown", "markdown_inline",
 })
 
 -- Tænd highlight og indrykning pr. filtype.
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = { "c", "cpp", "python", "lua", "vim", "sh", "bash", "markdown" },
-  callback = function()
-    -- Neovims kerne leverer farvningen; start kobler den på bufferen.
-    pcall(vim.treesitter.start)
-    -- Treesitter-indrykning (eksperimentel på main-grenen).
-    vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-  end,
+    pattern = { "c", "cpp", "python", "lua", "vim", "sh", "bash", "markdown" },
+    callback = function()
+        -- Neovims kerne leverer farvningen; start kobler den på bufferen.
+        pcall(vim.treesitter.start)
+        -- Treesitter-indrykning (eksperimentel på main-grenen).
+        vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+    end,
 })
 
 -- Trin 5: LSP med nvims indbyggede vim.lsp (0.11+). Ingen nvim-lspconfig.
@@ -176,43 +192,43 @@ vim.api.nvim_create_autocmd("FileType", {
 
 -- C og C++: clangd. Formatterer også selv over LSP.
 vim.lsp.config("clangd", {
-  cmd = { "clangd", "--background-index" },
-  filetypes = { "c", "cpp", "objc", "objcpp" },
-  -- root_markers finder projektroden. Mangler de, kører clangd på den ene fil.
-  root_markers = { "compile_commands.json", "compile_flags.txt", ".clangd", ".git" },
+    cmd = { "clangd", "--background-index" },
+    filetypes = { "c", "cpp", "objc", "objcpp" },
+    -- root_markers finder projektroden. Mangler de, kører clangd på den ene fil.
+    root_markers = { "compile_commands.json", "compile_flags.txt", ".clangd", ".git" },
 })
 
 -- Python-typer, completion og go-to-definition: basedpyright.
 vim.lsp.config("basedpyright", {
-  cmd = { "basedpyright-langserver", "--stdio" },
-  filetypes = { "python" },
-  root_markers = {
-    "pyproject.toml", "setup.py", "setup.cfg",
-    "requirements.txt", "pyrightconfig.json", ".git",
-  },
+    cmd = { "basedpyright-langserver", "--stdio" },
+    filetypes = { "python" },
+    root_markers = {
+        "pyproject.toml", "setup.py", "setup.cfg",
+        "requirements.txt", "pyrightconfig.json", ".git",
+    },
 })
 
 -- Python lint og formattering: ruff. Kører sammen med basedpyright.
 vim.lsp.config("ruff", {
-  cmd = { "ruff", "server" },
-  filetypes = { "python" },
-  root_markers = { "pyproject.toml", "ruff.toml", ".ruff.toml", ".git" },
+    cmd = { "ruff", "server" },
+    filetypes = { "python" },
+    root_markers = { "pyproject.toml", "ruff.toml", ".ruff.toml", ".git" },
 })
 
 -- Lua til din egen config. lazydev styrer typerne for nvim og plugins.
 require("lazydev").setup()
 vim.lsp.config("lua_ls", {
-  cmd = { "lua-language-server" },
-  filetypes = { "lua" },
-  root_markers = { ".luarc.json", ".luarc.jsonc", ".git" },
-  settings = {
-    Lua = {
-      -- nvim kører LuaJIT.
-      runtime = { version = "LuaJIT" },
-      -- Klag ikke over vim-globalen.
-      diagnostics = { globals = { "vim" } },
+    cmd = { "lua-language-server" },
+    filetypes = { "lua" },
+    root_markers = { ".luarc.json", ".luarc.jsonc", ".git" },
+    settings = {
+        Lua = {
+            -- nvim kører LuaJIT.
+            runtime = { version = "LuaJIT" },
+            -- Klag ikke over vim-globalen.
+            diagnostics = { globals = { "vim" } },
+        },
     },
-  },
 })
 
 -- Tænd serverne.
@@ -220,8 +236,8 @@ vim.lsp.enable({ "clangd", "basedpyright", "ruff", "lua_ls" })
 
 -- Vis diagnostik-tekst inde i linjen, og sortér efter alvor.
 vim.diagnostic.config({
-  virtual_text = true,
-  severity_sort = true,
+    virtual_text = true,
+    severity_sort = true,
 })
 
 -- Taster der kun gælder når en LSP-server er koblet på bufferen.
@@ -229,35 +245,35 @@ vim.diagnostic.config({
 -- grr (referencer), gri (implementering), [d og ]d (diagnostik).
 -- Her tilføjer vi go-to-definition.
 vim.api.nvim_create_autocmd("LspAttach", {
-  callback = function(ev)
-    local function nmap(lhs, rhs, desc)
-      vim.keymap.set("n", lhs, rhs, { buffer = ev.buf, desc = desc })
-    end
-    nmap("gd", vim.lsp.buf.definition, "Gå til definition")
-    nmap("gD", vim.lsp.buf.declaration, "Gå til deklaration")
-    nmap("<leader>f", function() vim.lsp.buf.format() end, "Formatér filen")
-  end,
+    callback = function(ev)
+        local function nmap(lhs, rhs, desc)
+            vim.keymap.set("n", lhs, rhs, { buffer = ev.buf, desc = desc })
+        end
+        nmap("gd", vim.lsp.buf.definition, "Gå til definition")
+        nmap("gD", vim.lsp.buf.declaration, "Gå til deklaration")
+        nmap("<leader>f", function() vim.lsp.buf.format() end, "Formatér filen")
+    end,
 })
 
 -- Formatér ved gem. Python går til ruff, C og andet til clangd.
 vim.api.nvim_create_autocmd("BufWritePre", {
-  callback = function(args)
-    if vim.bo[args.buf].filetype == "python" then
-      vim.lsp.buf.format({ bufnr = args.buf, name = "ruff" })
-    else
-      vim.lsp.buf.format({ bufnr = args.buf })
-    end
-  end,
+    callback = function(args)
+        if vim.bo[args.buf].filetype == "python" then
+            vim.lsp.buf.format({ bufnr = args.buf, name = "ruff" })
+        else
+            vim.lsp.buf.format({ bufnr = args.buf })
+        end
+    end,
 })
 
 -- Trin 7: Telescope, fuzzy søgning efter filer, tekst og mere.
 require("telescope").setup({
-  pickers = {
-    -- Brug fd til fil-søgning. Tag skjulte filer med, men ikke .git.
-    find_files = {
-      find_command = { "fd", "--type", "f", "--hidden", "--exclude", ".git" },
+    pickers = {
+        -- Brug fd til fil-søgning. Tag skjulte filer med, men ikke .git.
+        find_files = {
+            find_command = { "fd", "--type", "f", "--hidden", "--exclude", ".git" },
+        },
     },
-  },
 })
 
 -- Tænd fzf-native som sorterer. pcall: fejl ikke hvis make ikke er kørt endnu.
@@ -273,16 +289,16 @@ map("n", "<leader>fo", tb.oldfiles, { desc = "Seneste filer" })
 
 -- Trin 8: neo-tree, file-tree i en sidebar.
 require("neo-tree").setup({
-  -- Luk nvim hvis neo-tree er det sidste åbne vindue.
-  close_if_last_window = true,
-  filesystem = {
-    -- Følg den fil du er i, og marker den i træet.
-    follow_current_file = { enabled = true },
-    -- Opdater træet når filer ændres på disken.
-    use_libuv_file_watcher = true,
-    -- Vis skjulte filer og gitignorerede filer (dæmpet).
-    filtered_items = { hide_dotfiles = false, hide_gitignored = false },
-  },
+    -- Luk nvim hvis neo-tree er det sidste åbne vindue.
+    close_if_last_window = true,
+    filesystem = {
+        -- Følg den fil du er i, og marker den i træet.
+        follow_current_file = { enabled = true },
+        -- Opdater træet når filer ændres på disken.
+        use_libuv_file_watcher = true,
+        -- Vis skjulte filer og gitignorerede filer (dæmpet).
+        filtered_items = { hide_dotfiles = false, hide_gitignored = false },
+    },
 })
 
 -- Leder + e åbner og lukker sidebaren.
@@ -310,18 +326,24 @@ require("mini.ai").setup()
 require("mini.indentscope").setup()
 -- Slå indentscope-stregen fra i særlige buffere, hvor den ser forkert ud.
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = {
-    "snacks_dashboard", "neo-tree", "trouble", "Trouble",
-    "help", "lazy", "mason", "notify", "noice", "qf",
-  },
-  callback = function() vim.b.miniindentscope_disable = true end,
+    pattern = {
+        "neo-tree", "trouble", "Trouble",
+        "help", "lazy", "mason", "notify", "noice", "qf",
+    },
+    callback = function(ev) vim.b[ev.buf].miniindentscope_disable = true end,
+})
+-- Dashboardet sætter sin filtype med noautocmd, så FileType fanger den ikke.
+-- snacks fyrer i stedet User SnacksDashboardOpened, når dashboardet er åbent.
+vim.api.nvim_create_autocmd("User", {
+    pattern = "SnacksDashboardOpened",
+    callback = function(ev) vim.b[ev.buf].miniindentscope_disable = true end,
 })
 -- tabline: buffer-faner øverst (i stedet for bufferline, virker uden 24-bit).
 require("mini.tabline").setup()
 
 -- Trin 13: lualine statuslinje. auto afleder farver fra temaet.
 require("lualine").setup({
-  options = { theme = "auto" },
+    options = { theme = "auto" },
 })
 
 -- Trin 14: noice, pænere kommandolinje og beskeder.
@@ -346,54 +368,60 @@ map("n", "<leader>st", "<cmd>TodoTelescope<cr>", { desc = "Søg TODO'er" })
 
 -- Find git-repoer under ~/dev (op til to niveauer), nyeste ændring først.
 local function dev_projects()
-  local root = vim.fn.expand("~/dev")
-  local found = {}
-  local function is_git(dir)
-    return vim.uv.fs_stat(dir .. "/.git") ~= nil
-  end
-  local function scan(dir, depth)
-    local fd = vim.uv.fs_scandir(dir)
-    if not fd then return end
-    while true do
-      local name, t = vim.uv.fs_scandir_next(fd)
-      if not name then break end
-      if t == "directory" and name:sub(1, 1) ~= "." then
-        local path = dir .. "/" .. name
-        if is_git(path) then
-          local st = vim.uv.fs_stat(path)
-          found[#found + 1] = { path = path, mtime = st and st.mtime.sec or 0 }
-        elseif depth > 0 then
-          scan(path, depth - 1)
-        end
-      end
+    local root = vim.fn.expand("~/dev")
+    local found = {}
+    local function is_git(dir)
+        return vim.uv.fs_stat(dir .. "/.git") ~= nil
     end
-  end
-  scan(root, 1)
-  table.sort(found, function(a, b) return a.mtime > b.mtime end)
-  local dirs = {}
-  for _, p in ipairs(found) do dirs[#dirs + 1] = p.path end
-  return dirs
+    local function scan(dir, depth)
+        local fd = vim.uv.fs_scandir(dir)
+        if not fd then return end
+        while true do
+            local name, t = vim.uv.fs_scandir_next(fd)
+            if not name then break end
+            if t == "directory" and name:sub(1, 1) ~= "." then
+                local path = dir .. "/" .. name
+                if is_git(path) then
+                    local st = vim.uv.fs_stat(path)
+                    found[#found + 1] = { path = path, mtime = st and st.mtime.sec or 0 }
+                elseif depth > 0 then
+                    scan(path, depth - 1)
+                end
+            end
+        end
+    end
+    scan(root, 1)
+    table.sort(found, function(a, b) return a.mtime > b.mtime end)
+    local dirs = {}
+    for _, p in ipairs(found) do dirs[#dirs + 1] = p.path end
+    return dirs
 end
 
 require("snacks").setup({
-  dashboard = {
-    enabled = true,
-    preset = {
-      -- Knapper. Handlingerne bruger Telescope via snacks' picker-fallback.
-      keys = {
-        { icon = " ", key = "f", desc = "Find fil", action = ":lua Snacks.dashboard.pick('files')" },
-        { icon = " ", key = "g", desc = "Søg i tekst", action = ":lua Snacks.dashboard.pick('live_grep')" },
-        { icon = " ", key = "r", desc = "Seneste filer", action = ":lua Snacks.dashboard.pick('oldfiles')" },
-        { icon = " ", key = "c", desc = "Config", action = ":lua Snacks.dashboard.pick('files', { cwd = vim.fn.stdpath('config') })" },
-        { icon = " ", key = "q", desc = "Afslut", action = ":qa" },
-      },
+    -- Smooth scroll, bl.a. på Ctrl-U og Ctrl-D.
+    scroll = { enabled = true },
+    dashboard = {
+        enabled = true,
+        preset = {
+            -- Knapper. Handlingerne bruger Telescope via snacks' picker-fallback.
+            keys = {
+                { icon = " ", key = "f", desc = "Find fil",      action = ":lua Snacks.dashboard.pick('files')" },
+                { icon = " ", key = "g", desc = "Søg i tekst",   action = ":lua Snacks.dashboard.pick('live_grep')" },
+                { icon = " ", key = "r", desc = "Seneste filer", action = ":lua Snacks.dashboard.pick('oldfiles')" },
+                { icon = " ", key = "c", desc = "Config",        action = ":lua Snacks.dashboard.pick('files', { cwd = vim.fn.stdpath('config') })" },
+                { icon = " ", key = "q", desc = "Afslut",        action = ":qa" },
+            },
+        },
+        sections = {
+            { section = "header" },
+            { section = "keys",  gap = 1,                 padding = 1 },
+            { icon = " ",        title = "Seneste filer", section = "recent_files", indent = 2,          padding = 1 },
+            -- Projekter: skift mappe og åbn fil-søgning når du vælger et.
+            { icon = " ",        title = "Projekter",     section = "projects",     dirs = dev_projects, pick = true, limit = 8, indent = 2, padding = 1 },
+        },
     },
-    sections = {
-      { section = "header" },
-      { section = "keys", gap = 1, padding = 1 },
-      { icon = " ", title = "Seneste filer", section = "recent_files", indent = 2, padding = 1 },
-      -- Projekter: skift mappe og åbn fil-søgning når du vælger et.
-      { icon = " ", title = "Projekter", section = "projects", dirs = dev_projects, pick = true, limit = 8, indent = 2, padding = 1 },
-    },
-  },
 })
+
+-- Trin 18: zen-mode, distraktionsfri centreret visning.
+require("zen-mode").setup()
+map("n", "<leader>z", "<cmd>ZenMode<cr>", { desc = "Zen mode" })
