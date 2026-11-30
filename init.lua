@@ -21,6 +21,18 @@ opt.shiftwidth = 4
 opt.tabstop = 4
 opt.smartindent = true
 
+-- C og C++ bruger to mellemrum, så din egen indrykning følger clang-format.
+-- clangd formaterer ved gem, og dens LLVM-standard er to mellemrum; uden det
+-- her ville du skrive fire og se dem rettet til to ved hvert gem.
+vim.api.nvim_create_autocmd("FileType", {
+    pattern = { "c", "cpp", "objc", "objcpp" },
+    callback = function()
+        vim.bo.shiftwidth = 2
+        vim.bo.tabstop = 2
+        vim.bo.softtabstop = 2
+    end,
+})
+
 -- Søgning: ignorér store/små bogstaver, medmindre du selv skriver et stort.
 opt.ignorecase = true
 opt.smartcase = true
