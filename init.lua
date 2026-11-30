@@ -104,10 +104,14 @@ vim.api.nvim_create_autocmd("PackChanged", {
         local name, kind = ev.data.spec.name, ev.data.kind
         if name == "nvim-treesitter" and kind == "update" then
             -- Kommandoen bor i pluginen, så load den hvis den ikke er aktiv.
-            if not ev.data.active then
-                vim.cmd.packadd("nvim-treesitter")
-            end
-            vim.cmd("TSUpdate")
+            -- pcall: midt i en update kan modul-state være halvt skiftet, og
+            -- en fejl her må ikke stoppe resten af opstarten.
+            pcall(function()
+                if not ev.data.active then
+                    vim.cmd.packadd("nvim-treesitter")
+                end
+                vim.cmd("TSUpdate")
+            end)
         elseif name == "telescope-fzf-native.nvim" and (kind == "install" or kind == "update") then
             -- Kompiler fzf-native. :wait() så den er færdig før load_extension.
             vim.system({ "make" }, { cwd = ev.data.path }):wait()
@@ -170,11 +174,66 @@ MiniIcons.mock_nvim_web_devicons()
 -- main-grenen installerer parsere med install{} og lader nvims kerne
 -- stå for selve farvningen via vim.treesitter.start().
 
--- Installer parserne. Kører asynkront, og springer dem over der findes.
-require("nvim-treesitter").install({
+-- main-grenen kompilerer hver parser med tree-sitter CLI'en. Mangler den,
+-- fejler install med ENOENT (cmd): 'tree-sitter'. Advar tydeligt i stedet,
+-- så det ikke ligner en config-fejl. Installér den med:
+--   brew install tree-sitter-cli
+-- (formlen `tree-sitter` giver kun biblioteket, ikke kommandoen).
+if vim.fn.executable("tree-sitter") == 0 then
+    vim.schedule(function()
+        vim.notify(
+            "tree-sitter CLI mangler: parsere kan ikke kompileres. "
+                .. "Kør `brew install tree-sitter-cli`.",
+            vim.log.levels.WARN
+        )
+    end)
+end
+
+-- Parserne vi vil have. install() kører asynkront og springer dem over, der findes.
+local ts_parsers = {
     "c", "python", "lua", "vim", "vimdoc",
     "bash", "markdown", "markdown_inline",
-})
+}
+
+-- Kold start: vim.pack.add tjekker ikke altid version=main ud ved første klon,
+-- så treesitter lander på den frosne master, hvor .install ikke findes, og
+-- init fejler på `attempt to call field 'install' (a nil value)`.
+-- Fang det: mangler .install, så flyt til main med en update, og prøv igen i
+-- samme opstart. Rens HELE nvim-treesitter.* fra require-cachen hver gang,
+-- da .install delegerer til undermodulet nvim-treesitter.install, som ellers
+-- bliver hængende i master-udgaven og fejler når det kaldes.
+local function fresh_require_ts()
+    for k in pairs(package.loaded) do
+        if k == "nvim-treesitter" or k:match("^nvim%-treesitter%.") then
+            package.loaded[k] = nil
+        end
+    end
+    local ok, ts = pcall(require, "nvim-treesitter")
+    return ok and ts or nil
+end
+
+local function install_parsers()
+    local ts = fresh_require_ts()
+    if not ts or type(ts.install) ~= "function" then
+        return false
+    end
+    -- pcall: selve install-kaldet må heller ikke kaste en traceback.
+    return pcall(ts.install, ts_parsers)
+end
+
+if not install_parsers() then
+    -- Frisk klon på master: flyt til main, og prøv igen med renset cache.
+    pcall(vim.pack.update, { "nvim-treesitter" }, { force = true })
+    if not install_parsers() then
+        vim.schedule(function()
+            vim.notify(
+                "nvim-treesitter: main-grenen kunne ikke loades. "
+                    .. "Kør `:lua vim.pack.update()` og genstart.",
+                vim.log.levels.WARN
+            )
+        end)
+    end
+end
 
 -- Tænd highlight og indrykning pr. filtype.
 vim.api.nvim_create_autocmd("FileType", {
