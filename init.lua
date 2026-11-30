@@ -40,10 +40,12 @@ opt.smartcase = true
 -- Fjern highlight-rester fra sidste søgning med det samme efter du skrev den.
 opt.incsearch = true
 
--- Farver: brug terminalens eget tema, ikke nvims egne 24-bit farver.
--- Med termguicolors slået fra maler nvim med terminalens 16 ANSI-farver,
--- så Ghosttys tema styrer farverne.
-opt.termguicolors = false
+-- Farver: 24-bit, så temaet (tokyonight) maler med fuld palet.
+-- Slået til, fordi completion-menuen og andre popups er flade og grimme med
+-- terminalens 16 ANSI-farver. Prisen er at terminalens eget tema ikke længere
+-- styrer kodens farver; tokyonight gør. Transparensen nedenfor lader stadig
+-- terminalens baggrund skinne igennem i kode-området.
+opt.termguicolors = true
 
 -- Hold altid en kolonne fri til LSP-tegn, så teksten ikke hopper.
 opt.signcolumn = "yes"
@@ -86,11 +88,13 @@ map("n", "<C-j>", "<C-w>j", { desc = "Vindue ned" })
 map("n", "<C-k>", "<C-w>k", { desc = "Vindue op" })
 map("n", "<C-l>", "<C-w>l", { desc = "Vindue højre" })
 
--- Transparens: ryd baggrunden, så Ghosttys baggrund skinner igennem.
+-- Transparens: ryd baggrunden, så terminalens baggrund skinner igennem.
+-- Floats (NormalFloat, FloatBorder) holdes UDE af listen med vilje, så
+-- completion-menuen og andre popups beholder temaets faste baggrund.
 -- Kører hver gang et farvetema loades, og én gang nu ved opstart.
 local function clear_background()
     for _, group in ipairs({
-        "Normal", "NormalNC", "NormalFloat", "FloatBorder",
+        "Normal", "NormalNC",
         "SignColumn", "LineNr", "EndOfBuffer",
         "NeoTreeNormal", "NeoTreeNormalNC", "NeoTreeEndOfBuffer",
         "TabLine", "TabLineFill", "TabLineSel",
@@ -134,6 +138,9 @@ vim.api.nvim_create_autocmd("PackChanged", {
 -- Hent og load plugins. Første gang kloner vim.pack fra GitHub.
 -- confirm = false: spørg ikke før install, da init.lua styrer listen.
 vim.pack.add({
+    -- tokyonight: farvetema. Giver completion-menuen og popups en poleret
+    -- 24-bit baggrund og har indbygget styling af blinks grupper. Ingen build.
+    { src = "https://github.com/folke/tokyonight.nvim" },
     {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",
         -- main-grenen er den aktive. master er frosset og virker ikke på 0.12.
@@ -175,7 +182,24 @@ vim.pack.add({
     { src = "https://github.com/folke/zen-mode.nvim" },
     -- vim-visual-multi: multi-cursor i Sublime-stil (Ctrl-N markerer næste).
     { src = "https://github.com/mg979/vim-visual-multi" },
+    -- blink.cmp: completion-menu og snippets. Fuzzy-matcheren er skrevet i
+    -- Rust og hentes som færdigt binært fra release-tagget, så vi pinner til
+    -- 1.x. Uden en tag ville blink kræve cargo for at bygge selv.
+    { src = "https://github.com/Saghen/blink.cmp", version = vim.version.range("^1") },
+    -- friendly-snippets: VSCode-stil snippet-bibliotek (skriv "for", få en
+    -- løkke). blink finder og loader dem selv, når pluginet er på rtp.
+    { src = "https://github.com/rafamadriz/friendly-snippets" },
 }, { confirm = false })
+
+-- Farvetema: tokyonight (moon). transparent lader terminalens baggrund skinne
+-- igennem i kode-området, mens floats = "dark" giver menuen og popups en fast
+-- mørk baggrund. Kaldet udløser ColorScheme, så clear_background kører bagefter.
+require("tokyonight").setup({
+    style = "moon",
+    transparent = true,
+    styles = { floats = "dark" },
+})
+vim.cmd.colorscheme("tokyonight-moon")
 
 -- Ikoner: mini.icons. Sat tidligt, og mock gør at de andre plugins
 -- (neo-tree, telescope, lualine) bruger mini.icons i stedet for devicons.
@@ -258,6 +282,54 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
+-- Trin 4.5: blink.cmp, completion-menu og snippets.
+-- Skal stå før LSP-sektionen, så get_lsp_capabilities() findes, når serverne
+-- defineres. blink henter sin færdige Rust-matcher første gang nvim starter;
+-- indtil den er hentet, advarer den og falder tilbage på en Lua-matcher.
+require("blink.cmp").setup({
+    -- 'enter': <CR> og <C-y> accepterer forslaget, <Tab>/<S-Tab> hopper frem
+    -- og tilbage i et snippet. <C-n>/<C-p> vælger, <C-space> åbner menuen.
+    -- <CR> falder tilbage på mini.pairs, når menuen ikke er åben.
+    keymap = { preset = "enter" },
+    -- Snippets via nvims native vim.snippet. friendly-snippets loades
+    -- automatisk af snippets-kilden nedenfor.
+    snippets = { preset = "default" },
+    sources = {
+        -- Rækkefølgen styrer ikke rangeringen, kun hvilke kilder der er med.
+        default = { "lsp", "snippets", "path", "buffer" },
+    },
+    completion = {
+        menu = {
+            -- Ramme om menuen, så den læser som en kasse og ikke en blok.
+            border = "rounded",
+            draw = {
+                -- Kolonner: type-ikon, navnet, og typens navn yderst til højre.
+                columns = {
+                    { "kind_icon" },
+                    { "label", "label_description", gap = 1 },
+                    { "kind" },
+                },
+            },
+        },
+        documentation = {
+            -- Vis dokumentationen for det valgte forslag efter en kort pause.
+            auto_show = true,
+            auto_show_delay_ms = 200,
+            window = { border = "rounded" },
+        },
+    },
+    -- Signatur-hjælp mens du skriver argumenter (eksperimentel i blink).
+    signature = { enabled = true, window = { border = "rounded" } },
+    -- Command-line: vis completion for :-kommandoer med det samme, så menuen
+    -- popper op efter første tegn i stedet for først ved Tab. Rammen matcher
+    -- menuen i bufferen.
+    cmdline = {
+        completion = {
+            menu = { auto_show = true },
+        },
+    },
+})
+
 -- Trin 5: LSP med nvims indbyggede vim.lsp (0.11+). Ingen nvim-lspconfig.
 -- Hver server defineres med vim.lsp.config og tændes med vim.lsp.enable.
 
@@ -300,6 +372,13 @@ vim.lsp.config("lua_ls", {
             diagnostics = { globals = { "vim" } },
         },
     },
+})
+
+-- Giv hver server blinks completion-capabilities, så de sender snippets og
+-- auto-import med i forslagene. '*' gælder alle servere og flettes ind i
+-- konfigurationen ovenfor. Skal sættes før enable.
+vim.lsp.config("*", {
+    capabilities = require("blink.cmp").get_lsp_capabilities(),
 })
 
 -- Tænd serverne.
