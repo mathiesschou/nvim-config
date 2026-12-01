@@ -40,11 +40,11 @@ opt.smartcase = true
 -- Fjern highlight-rester fra sidste søgning med det samme efter du skrev den.
 opt.incsearch = true
 
--- Farver: 24-bit, så temaet (tokyonight) maler med fuld palet.
+-- Farver: 24-bit, så temaet maler med fuld palet.
 -- Slået til, fordi completion-menuen og andre popups er flade og grimme med
--- terminalens 16 ANSI-farver. Prisen er at terminalens eget tema ikke længere
--- styrer kodens farver; tokyonight gør. Transparensen nedenfor lader stadig
--- terminalens baggrund skinne igennem i kode-området.
+-- terminalens 16 ANSI-farver. Temaet er base24-github-dark, der matcher Rex'
+-- merino-dark, så farverne ligner Rex selvom nvim nu maler dem selv.
+-- Transparensen nedenfor lader Rex' baggrund skinne igennem i kode-området.
 opt.termguicolors = true
 
 -- Hold altid en kolonne fri til LSP-tegn, så teksten ikke hopper.
@@ -138,9 +138,10 @@ vim.api.nvim_create_autocmd("PackChanged", {
 -- Hent og load plugins. Første gang kloner vim.pack fra GitHub.
 -- confirm = false: spørg ikke før install, da init.lua styrer listen.
 vim.pack.add({
-    -- tokyonight: farvetema. Giver completion-menuen og popups en poleret
-    -- 24-bit baggrund og har indbygget styling af blinks grupper. Ingen build.
-    { src = "https://github.com/folke/tokyonight.nvim" },
+    -- tinted-nvim: base16/base24-temaer (færdige schemes, ingen custom). Vi
+    -- bruger base24-github-dark, der matcher Rex' tema "merino-dark" farve for
+    -- farve (begge er GitHub Dark: baggrund #0d1117, blå #58a6ff, grøn #3fb950).
+    { src = "https://github.com/tinted-theming/tinted-nvim" },
     {
         src = "https://github.com/nvim-treesitter/nvim-treesitter",
         -- main-grenen er den aktive. master er frosset og virker ikke på 0.12.
@@ -189,17 +190,20 @@ vim.pack.add({
     -- friendly-snippets: VSCode-stil snippet-bibliotek (skriv "for", få en
     -- løkke). blink finder og loader dem selv, når pluginet er på rtp.
     { src = "https://github.com/rafamadriz/friendly-snippets" },
+    -- smear-cursor: animeret markør med en smear-hale, når den flytter sig.
+    { src = "https://github.com/sphamba/smear-cursor.nvim" },
 }, { confirm = false })
 
--- Farvetema: tokyonight (moon). transparent lader terminalens baggrund skinne
--- igennem i kode-området, mens floats = "dark" giver menuen og popups en fast
--- mørk baggrund. Kaldet udløser ColorScheme, så clear_background kører bagefter.
-require("tokyonight").setup({
-    style = "moon",
-    transparent = true,
-    styles = { floats = "dark" },
+-- Farvetema: base24-github-dark via tinted-nvim. Matcher Rex' tema merino-dark
+-- farve for farve. transparent lader terminalens baggrund skinne igennem i
+-- kode-området; floats (NormalFloat/FloatBorder) holdes ude af clear_background,
+-- så completion-menuen beholder temaets faste baggrund. colorscheme-kommandoen
+-- udløser ColorScheme, så clear_background kører bagefter.
+require("tinted-nvim").setup({
+    default_scheme = "base24-github-dark",
+    ui = { transparent = true },
 })
-vim.cmd.colorscheme("tokyonight-moon")
+vim.cmd.colorscheme("base24-github-dark")
 
 -- Ikoner: mini.icons. Sat tidligt, og mock gør at de andre plugins
 -- (neo-tree, telescope, lualine) bruger mini.icons i stedet for devicons.
@@ -575,3 +579,21 @@ require("snacks").setup({
 -- Trin 18: zen-mode, distraktionsfri centreret visning.
 require("zen-mode").setup()
 map("n", "<leader>z", "<cmd>ZenMode<cr>", { desc = "Zen mode" })
+
+-- Trin 19: smear-cursor, animeret markør-hale.
+-- Kræver termguicolors (slået til ovenfor), da halen blandes i 24-bit.
+-- transparent_bg_fallback_color: halen blandes mod baggrunden, men Normal er
+-- transparent, så smear kender ikke Rex' baggrund. Sat til Rex' merino-dark
+-- baggrund #0d1117; ret den, hvis du skifter Rex-tema og halen efterlader en
+-- tonet kasse over koden.
+-- Den fine hale er slået til: legacy_computing_symbols_support bruger ottendedels-
+-- og diagonal-blokke fra U+1FB00, og pluginet tegner også oktanter fra U+1CC00.
+-- Det KRÆVER en font med de glyffer. Rex skal køre JuliaMono, der dækker alle
+-- 327 tegn pluginet bruger (verificeret mod fontfilen; Menlo havde kun 33 og
+-- gav tofu). Sætter du en anden font i Rex uden U+1FB00, så slå de to flag fra
+-- igen. use_diagonal_blocks er true som standard og virker nu, hvor legacy er på.
+require("smear_cursor").setup({
+    transparent_bg_fallback_color = "#0d1117",
+    legacy_computing_symbols_support = true,
+    legacy_computing_symbols_support_vertical_bars = true,
+})
