@@ -21,11 +21,12 @@ opt.shiftwidth = 4
 opt.tabstop = 4
 opt.smartindent = true
 
--- C og C++ bruger to mellemrum, så din egen indrykning følger clang-format.
--- clangd formaterer ved gem, og dens LLVM-standard er to mellemrum; uden det
--- her ville du skrive fire og se dem rettet til to ved hvert gem.
+-- C, C++ og Swift bruger to mellemrum, så din egen indrykning følger formatteren.
+-- clangd formaterer C og C++ ved gem (LLVM-standard er to mellemrum), og
+-- swift-format bruger også to. Uden det her ville du skrive fire og se dem
+-- rettet til to ved hvert gem.
 vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "c", "cpp", "objc", "objcpp" },
+    pattern = { "c", "cpp", "objc", "objcpp", "swift" },
     callback = function()
         vim.bo.shiftwidth = 2
         vim.bo.tabstop = 2
@@ -98,6 +99,13 @@ local function clear_background()
         "SignColumn", "LineNr", "EndOfBuffer",
         "NeoTreeNormal", "NeoTreeNormalNC", "NeoTreeEndOfBuffer",
         "TabLine", "TabLineFill", "TabLineSel",
+        -- Snippet-pladsholdere (clangd folder en funktion ud med en tabstop pr.
+        -- parameter): ryd baggrunden, så de ikke vises som mørke kasser.
+        "SnippetTabstop", "SnippetTabstopActive",
+        -- Den aktive parameter i signatur-hjælpen har også en mørk grå kasse
+        -- (#2f3742). Ryd den, så parameteren ikke står i en sort boks. Gælder
+        -- både blinks og den native LSP-signatur (noice bruger samme gruppe).
+        "BlinkCmpSignatureHelpActiveParameter", "LspSignatureActiveParameter",
     }) do
         vim.cmd("highlight " .. group .. " ctermbg=NONE guibg=NONE")
     end
@@ -233,6 +241,7 @@ end
 local ts_parsers = {
     "c", "python", "lua", "vim", "vimdoc",
     "bash", "markdown", "markdown_inline",
+    "swift",
 }
 
 -- Kold start: vim.pack.add tjekker ikke altid version=main ud ved første klon,
@@ -277,7 +286,7 @@ end
 
 -- Tænd highlight og indrykning pr. filtype.
 vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "c", "cpp", "python", "lua", "vim", "sh", "bash", "markdown" },
+    pattern = { "c", "cpp", "python", "lua", "vim", "sh", "bash", "markdown", "swift" },
     callback = function()
         -- Neovims kerne leverer farvningen; start kobler den på bufferen.
         pcall(vim.treesitter.start)
@@ -291,16 +300,28 @@ vim.api.nvim_create_autocmd("FileType", {
 -- defineres. blink henter sin færdige Rust-matcher første gang nvim starter;
 -- indtil den er hentet, advarer den og falder tilbage på en Lua-matcher.
 require("blink.cmp").setup({
-    -- 'enter': <CR> og <C-y> accepterer forslaget, <Tab>/<S-Tab> hopper frem
-    -- og tilbage i et snippet. <C-n>/<C-p> vælger, <C-space> åbner menuen.
-    -- <CR> falder tilbage på mini.pairs, når menuen ikke er åben.
-    keymap = { preset = "enter" },
-    -- Snippets via nvims native vim.snippet. friendly-snippets loades
-    -- automatisk af snippets-kilden nedenfor.
+    -- 'enter': <Tab>/<S-Tab> hopper frem og tilbage i et snippet. <C-n>/<C-p>
+    -- vælger, <C-space> åbner menuen.
+    -- Presettets eget <CR> er 'accept', som kun tager et forslag, hvis et punkt
+    -- allerede er valgt, og ellers falder tilbage på en ny linje (mini.pairs).
+    -- 'select_and_accept' vælger i stedet punkt 1 selv, når intet er valgt, og
+    -- tager det, så Enter altid tager det øverste forslag, mens menuen er åben.
+    -- <C-y> binder presettet slet ikke, så den tilføjes her med samme handling.
+    -- Vil du have en ny linje med menuen åben, så luk den først med <C-e>.
+    keymap = {
+        preset = "enter",
+        ["<CR>"] = { "select_and_accept", "fallback" },
+        ["<C-y>"] = { "select_and_accept", "fallback" },
+    },
+    -- Et LSP-forslag kan selv være et snippet (fx en funktion der folder
+    -- parentesen og pladsholdere ud). Dem folder blink ud via nvims native
+    -- vim.snippet. friendly-snippets som egen kilde er fjernet ovenfor.
     snippets = { preset = "default" },
     sources = {
-        -- Rækkefølgen styrer ikke rangeringen, kun hvilke kilder der er med.
-        default = { "lsp", "snippets", "path", "buffer" },
+        -- Kun LSP (funktioner, variabler og deres dokumentation), stier og ord
+        -- fra bufferen. "snippets" (friendly-snippets) er taget ud, så menuen
+        -- ikke fyldes med snippet-forslag; kun rigtige LSP-forslag er tilbage.
+        default = { "lsp", "path", "buffer" },
     },
     completion = {
         menu = {
@@ -378,21 +399,51 @@ vim.lsp.config("lua_ls", {
     },
 })
 
--- Giv hver server blinks completion-capabilities, så de sender snippets og
--- auto-import med i forslagene. '*' gælder alle servere og flettes ind i
--- konfigurationen ovenfor. Skal sættes før enable.
-vim.lsp.config("*", {
-    capabilities = require("blink.cmp").get_lsp_capabilities(),
+-- Swift: sourcekit-lsp fra Xcode-toolchainen (ligger også i /usr/bin).
+-- Den virker bedst i et SwiftPM-projekt eller med en buildServer.json. I et
+-- rent .xcodeproj som Koyomu giver den completion og go-to-definition pr. fil;
+-- fuld kryds-fil-indeksering kræver et build-server-lag som xcode-build-server,
+-- der ikke er installeret endnu. Objective-C bliver hos clangd.
+vim.lsp.config("sourcekit", {
+    cmd = { "sourcekit-lsp" },
+    filetypes = { "swift" },
+    root_markers = { "Package.swift", "buildServer.json", ".git" },
 })
 
+-- Giv hver server blinks completion-capabilities, men slå snippetSupport fra.
+-- Så sender serverne IKKE snippet-forslag, og clangd folder ikke en funktion
+-- ud med pladsholdere (int *a, int n, int target); den indsætter bare
+-- funktionsnavnet som ren tekst. Det fjerner de mørke kasser og understregninger
+-- på parametrene. Signatur-hjælp og dokumentation er uafhængige og består.
+-- '*' gælder alle servere og flettes ind i konfigurationen ovenfor.
+local caps = require("blink.cmp").get_lsp_capabilities()
+caps.textDocument.completion.completionItem.snippetSupport = false
+vim.lsp.config("*", { capabilities = caps })
+
 -- Tænd serverne.
-vim.lsp.enable({ "clangd", "basedpyright", "ruff", "lua_ls" })
+vim.lsp.enable({ "clangd", "basedpyright", "ruff", "lua_ls", "sourcekit" })
 
 -- Vis diagnostik-tekst inde i linjen, og sortér efter alvor.
 vim.diagnostic.config({
     virtual_text = true,
     severity_sort = true,
 })
+
+-- Swift formatteres med swift-format fra Xcode-toolchainen, ikke over LSP.
+-- Den køres via xcrun, for toolchainens bin-mappe ligger ikke på PATH.
+-- Buffer sendes på stdin, og resultatet lægges kun tilbage ved exit 0,
+-- så en formatteringsfejl aldrig overskriver koden med en tom buffer.
+local function swift_format(buf)
+    if vim.fn.executable("xcrun") == 0 then
+        return
+    end
+    local src = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+    local out = vim.fn.systemlist({ "xcrun", "swift-format", "format", "-" }, src)
+    if vim.v.shell_error ~= 0 or #out == 0 then
+        return
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
+end
 
 -- Taster der kun gælder når en LSP-server er koblet på bufferen.
 -- nvim 0.11 har allerede: K (hover), grn (omdøb), gra (handling),
@@ -405,14 +456,22 @@ vim.api.nvim_create_autocmd("LspAttach", {
         end
         nmap("gd", vim.lsp.buf.definition, "Gå til definition")
         nmap("gD", vim.lsp.buf.declaration, "Gå til deklaration")
-        nmap("<leader>f", function() vim.lsp.buf.format() end, "Formatér filen")
+        nmap("<leader>f", function()
+            if vim.bo[ev.buf].filetype == "swift" then
+                swift_format(ev.buf)
+            else
+                vim.lsp.buf.format()
+            end
+        end, "Formatér filen")
     end,
 })
 
--- Formatér ved gem. Python går til ruff, C og andet til clangd.
+-- Formatér ved gem. Swift går til swift-format, Python til ruff, C og andet til clangd.
 vim.api.nvim_create_autocmd("BufWritePre", {
     callback = function(args)
-        if vim.bo[args.buf].filetype == "python" then
+        if vim.bo[args.buf].filetype == "swift" then
+            swift_format(args.buf)
+        elseif vim.bo[args.buf].filetype == "python" then
             vim.lsp.buf.format({ bufnr = args.buf, name = "ruff" })
         else
             vim.lsp.buf.format({ bufnr = args.buf })
@@ -504,7 +563,14 @@ require("lualine").setup({
 -- notify har ingen baggrund når Normal er ryddet (transparens), så vi
 -- giver den en fast farve. Det fjerner advarslen om NotifyBackground.
 require("notify").setup({ background_colour = "#000000" })
-require("noice").setup()
+-- Slå noices egen signatur-hjælp fra. blink viser allerede signaturen i en
+-- rammet boks, så uden det her kom den to gange (blink øverst, noice nederst).
+-- Hover (K) lader vi noice stå for.
+require("noice").setup({
+    lsp = {
+        signature = { enabled = false },
+    },
+})
 
 -- Trin 15: trouble, diagnostik-panel.
 require("trouble").setup()
